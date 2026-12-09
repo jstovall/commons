@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { preJoinNeighborhood } from "@/app/actions";
 
 function SignupInner() {
   const router = useRouter();
@@ -11,7 +10,7 @@ function SignupInner() {
   const code = searchParams.get("invite");
   const supabase = createClient();
 
-  const [neighborhoodName, setNeighborhoodName] = useState<string | null>(null);
+  const [podName, setPodName] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,48 +27,44 @@ function SignupInner() {
           console.error("neighborhood_by_invite_code RPC error:", error);
           return;
         }
-        setNeighborhoodName(data?.[0]?.name ?? null);
+        setPodName(data?.[0]?.name ?? null);
       });
   }, [code, supabase]);
 
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault();
+
+    // Read the checkbox now, before any await (the event is gone afterwards).
+    const form = e.currentTarget as HTMLFormElement;
+    const wantsEmail =
+      (form.elements.namedItem("email_notifications") as HTMLInputElement | null)
+        ?.checked ?? true;
+
     setLoading(true);
     setError(null);
 
+    // The invite code and email choice travel with the account itself. A
+    // database trigger (finish_signup, see 02_signup_trigger.sql) joins the pod
+    // and applies the notification choice the moment the account is created.
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        data: { display_name: name },
+        data: {
+          display_name: name,
+          email_notifications: wantsEmail,
+          ...(code ? { invite_code: code.trim().toUpperCase() } : {}),
+        },
         emailRedirectTo: `${window.location.origin}/auth/callback?next=%2Fbrowse`,
       },
     });
 
+    setLoading(false);
+
     if (error) {
-      setLoading(false);
       setError(error.message);
       return;
     }
-
-if (data.user && code) {
-  try {
-    const result = await preJoinNeighborhood(data.user.id, code);
-    if (!result.success) {
-      console.warn("preJoinNeighborhood did not complete:", result.reason);
-    }
-  } catch (err) {
-    console.error("preJoinNeighborhood call failed:", err);
-  }
-  if (data.user && (e.currentTarget as HTMLFormElement).email_notifications instanceof HTMLInputElement) {
-  const wantsEmail = (e.currentTarget as HTMLFormElement).email_notifications.checked;
-  if (!wantsEmail) {
-    await supabase.from("profiles").update({ notification_channel: "off" }).eq("id", data.user.id);
-  }
-}
-}
-
-    setLoading(false);
 
     if (data.session) {
       router.push("/browse");
@@ -79,43 +74,49 @@ if (data.user && code) {
     }
   }
 
-if (checkEmail) {
-  return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
-      <span className="commons-heading mb-1 self-center text-4xl">
-        {neighborhoodName ? `${neighborhoodName} Commons` : "commons"}
-      </span>
-      <div className="commons-card-flat mt-4 p-6 text-center">
-        <p className="commons-heading text-xl">Check your email</p>
-        <p className="mt-2 text-sm">
-          We sent a confirmation link to <strong>{email}</strong>. Click it,
-          then come back and sign in — you&apos;ll already be a member of{" "}
-          {neighborhoodName
-            ? `${neighborhoodName} Commons`
-            : "your neighborhood"}
-          .
-        </p>
-        <p className="mt-3 font-mono text-xs text-commons-ink/60">
-          Using a work or school email? If clicking the link doesn&apos;t
-          seem to do anything, your account may already be confirmed — just
-          try{" "}
-          <a href="/login" className="font-mono font-bold underline">
-            signing in
-          </a>
-          .
-        </p>
-      </div>
-    </main>
-  );
-}
+  if (checkEmail) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
+        <span className="commons-heading mb-1 self-center text-4xl">
+          {podName ? `${podName} Commons` : "commons"}
+        </span>
+        <div className="commons-card-flat mt-4 p-6 text-center">
+          <p className="commons-heading text-xl">Check your email</p>
+          <p className="mt-2 text-sm">
+            We sent a confirmation link to <strong>{email}</strong>. Click it,
+            then come back and sign in
+            {code ? (
+              <>
+                {" "}
+                — you&apos;ll already be in{" "}
+                {podName ? `${podName} Commons` : "your pod"}
+              </>
+            ) : null}
+            .
+          </p>
+          <p className="mt-3 font-mono text-xs text-commons-ink/60">
+            Using a work or school email? If clicking the link doesn&apos;t
+            seem to do anything, your account may already be confirmed — just
+            try{" "}
+            <a href="/login" className="font-mono font-bold underline">
+              signing in
+            </a>
+            .
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
       <span className="commons-heading mb-1 self-center text-4xl">
-        {neighborhoodName ? `${neighborhoodName} Commons` : "commons"}
+        {podName ? `${podName} Commons` : "commons"}
       </span>
       <div className="commons-card-flat mt-4 p-6">
-        <p className="mb-6 text-sm">Join Commons to share and borrow with your neighbors.</p>
+        <p className="mb-6 text-sm">
+          Join Commons to share and borrow with your pod.
+        </p>
 
         <form onSubmit={handleSignUp} className="flex flex-col gap-3">
           <input
@@ -145,16 +146,22 @@ if (checkEmail) {
           />
 
           {error && <p className="font-mono text-xs text-commons-brick">{error}</p>}
-<label className="flex items-center gap-2 text-sm">
-  <input
-    type="checkbox"
-    name="email_notifications"
-    defaultChecked
-    className="h-4 w-4 border-2 border-commons-ink"
-  />
-  Email me when something needs my attention
-</label>
-          <button type="submit" disabled={loading} className="commons-button text-sm disabled:opacity-50">
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="email_notifications"
+              defaultChecked
+              className="h-4 w-4 border-2 border-commons-ink"
+            />
+            Email me when something needs my attention
+          </label>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="commons-button text-sm disabled:opacity-50"
+          >
             {loading ? "Creating account…" : "Create account"}
           </button>
         </form>

@@ -78,6 +78,10 @@ export default function BottomNav({ isAdmin }: { isAdmin?: boolean }) {
     document.documentElement.dataset.transitionDirection =
       index > activeIndex ? "forward" : "back";
 
+    // Reset scroll so the old-state snapshot is captured at the top,
+    // with the header in place instead of a gap showing scrolled content.
+    window.scrollTo({ top: 0, behavior: "instant" });
+
     // Phase 1: instant slide-in of the destination overlay — pure local
     // state, no network wait, so this always feels immediate.
     shownAtRef.current = Date.now();

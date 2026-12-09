@@ -254,6 +254,17 @@ export async function preJoinNeighborhood(userId: string, inviteCode: string) {
       return { success: false, reason: "invalid_code" as const };
     }
 
+        // This action runs with the service role and receives userId from the
+    // browser, so only allow it for an account created moments ago (the signup
+    // flow). Existing users join pods through join_pod() on the /join page.
+    const { data: created } = await admin.auth.admin.getUserById(userId);
+    const ageMs = created?.user
+      ? Date.now() - new Date(created.user.created_at).getTime()
+      : Number.POSITIVE_INFINITY;
+    if (ageMs > 15 * 60 * 1000) {
+      return { success: false, reason: "not_new_user" as const };
+    }
+
     const { data: existing } = await admin
       .from("neighborhood_members")
       .select("id, neighborhood_id")
@@ -1104,6 +1115,9 @@ export async function updateNotificationChannel(channel: string) {
   await supabase.from("profiles").update({ notification_channel: channel }).eq("id", user.id);
   revalidatePath("/profile", "page");
 }
+
+
+
 
 
 export async function updateFreePileStatus(formData: FormData) {

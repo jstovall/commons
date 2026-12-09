@@ -323,14 +323,11 @@ body {
   animation: none;
 }
 
-
-
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 0.28s;
   animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
-a
 html[data-transition-direction="forward"]::view-transition-old(root) {
   animation-name: commons-slide-out-left;
 }
